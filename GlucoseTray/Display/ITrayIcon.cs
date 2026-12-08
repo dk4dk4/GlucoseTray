@@ -65,16 +65,40 @@ public class NotificationIcon : ITrayIcon
     {
         _latestGlucose = display;
         CreateTextIcon(display);
+        _trayIcon.Text = GetTooltipText(display);
+    }
+
+    private static string GetTooltipText(GlucoseDisplay display)
+    {
+        var text = ShowsTrendArrow(display) ? $"{display.DisplayValue} {display.Trend.GetTrendArrow()}" : display.DisplayValue;
+        return text.Length > 127 ? text[..127] : text; // NotifyIcon.Text limit
     }
 
     private void CreateTextIcon(GlucoseDisplay display)
     {
+        using var bitmapText = RenderIconBitmap(display);
+        var hIcon = bitmapText.GetHicon();
+        var myIcon = Icon.FromHandle(hIcon);
+        _trayIcon.Icon = myIcon;
+
+        DestroyMyIcon(myIcon.Handle);
+        myIcon.Dispose();
+    }
+
+    private static bool ShowsTrendArrow(GlucoseDisplay display) => !display.IsStale && display.Trend != Trend.Unknown;
+
+    public static Bitmap RenderIconBitmap(GlucoseDisplay display)
+    {
         const float bitmapSize = 64f;
         const float targetFontSize = 54f;
         const float margin = 4f;
+        const float arrowColumnWidth = 16f;
+
+        var showArrow = ShowsTrendArrow(display);
+        var textAreaWidth = showArrow ? bitmapSize - arrowColumnWidth : bitmapSize;
 
         var bitmapText = new Bitmap((int)bitmapSize, (int)bitmapSize);
-        var g = Graphics.FromImage(bitmapText);
+        using var g = Graphics.FromImage(bitmapText);
         g.Clear(Color.Transparent);
         g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
         g.SmoothingMode = SmoothingMode.AntiAlias;
@@ -85,26 +109,91 @@ public class NotificationIcon : ITrayIcon
         var measured = g.MeasureString(display.DisplayValue, font, int.MaxValue, format);
 
         // If text is too wide, compress it horizontally only — preserving height for readability
-        var scaleX = measured.Width > bitmapSize - margin
-            ? (bitmapSize - margin) / measured.Width
+        var scaleX = measured.Width > textAreaWidth - margin
+            ? (textAreaWidth - margin) / measured.Width
             : 1f;
+
+        var state = g.Save();
         if (scaleX < 1f)
             g.ScaleTransform(scaleX, 1f);
 
-        var x = (bitmapSize / scaleX - measured.Width) / 2f;
+        var x = (textAreaWidth / scaleX - measured.Width) / 2f;
         var y = Math.Max(0f, (bitmapSize - measured.Height) / 2f);
 
         var mainColor = Convert(display.Color);
         DrawWithOutline(g, display.DisplayValue, font, format, mainColor, x, y);
+        g.Restore(state);
 
-        var hIcon = bitmapText.GetHicon();
-        var myIcon = Icon.FromHandle(hIcon);
-        _trayIcon.Icon = myIcon;
+        if (showArrow)
+            DrawTrendArrow(g, display.Trend, mainColor, new RectangleF(textAreaWidth, 10f, arrowColumnWidth - 1f, bitmapSize - 20f));
 
-        DestroyMyIcon(myIcon.Handle);
-        bitmapText.Dispose();
-        g.Dispose();
-        myIcon.Dispose();
+        return bitmapText;
+    }
+
+    /// <summary>
+    /// Draws the trend as a vector arrow (font arrow glyphs are unreliable and too thin at tray size).
+    /// Angle shows direction; Double/Triple trends get 2/3 stacked arrowheads.
+    /// </summary>
+    private static void DrawTrendArrow(Graphics g, Trend trend, Color mainColor, RectangleF area)
+    {
+        var (angleDegrees, heads) = trend switch
+        {
+            Trend.TripleUp => (-90f, 3),
+            Trend.DoubleUp => (-90f, 2),
+            Trend.SingleUp => (-90f, 1),
+            Trend.FortyFiveUp => (-45f, 1),
+            Trend.Flat => (0f, 1),
+            Trend.FortFiveDown => (45f, 1),
+            Trend.SingleDown => (90f, 1),
+            Trend.DoubleDown => (90f, 2),
+            Trend.TripleDown => (90f, 3),
+            _ => (0f, 0),
+        };
+        if (heads == 0)
+            return;
+
+        const float strokeWidth = 5f;
+        const float headSize = 8f;
+        const float headSpacing = 9f;
+
+        var angle = angleDegrees * MathF.PI / 180f;
+        var dx = MathF.Cos(angle);
+        var dy = MathF.Sin(angle);
+
+        // Longest arrow that fits inside the area at this angle, less room for the stroke
+        var maxByWidth = Math.Abs(dx) > 0.001f ? (area.Width - strokeWidth) / Math.Abs(dx) : float.MaxValue;
+        var maxByHeight = Math.Abs(dy) > 0.001f ? (area.Height - strokeWidth) / Math.Abs(dy) : float.MaxValue;
+        var length = Math.Min(maxByWidth, maxByHeight);
+
+        var cx = area.X + area.Width / 2f;
+        var cy = area.Y + area.Height / 2f;
+        var tail = new PointF(cx - dx * length / 2f, cy - dy * length / 2f);
+        var tip = new PointF(cx + dx * length / 2f, cy + dy * length / 2f);
+
+        // Arrowhead wings point back from the tip at ±40° off the shaft
+        const float wingAngle = 40f * MathF.PI / 180f;
+        var back = angle + MathF.PI;
+        var wingA = new PointF(MathF.Cos(back - wingAngle) * headSize, MathF.Sin(back - wingAngle) * headSize);
+        var wingB = new PointF(MathF.Cos(back + wingAngle) * headSize, MathF.Sin(back + wingAngle) * headSize);
+
+        using var path = new GraphicsPath();
+        path.AddLine(tail, tip);
+        for (var i = 0; i < heads; i++)
+        {
+            var headTip = new PointF(tip.X - dx * headSpacing * i, tip.Y - dy * headSpacing * i);
+            path.StartFigure();
+            path.AddLines([
+                new PointF(headTip.X + wingA.X, headTip.Y + wingA.Y),
+                headTip,
+                new PointF(headTip.X + wingB.X, headTip.Y + wingB.Y),
+            ]);
+        }
+
+        var outlineColor = IsPerceivedLight(mainColor) ? Color.FromArgb(200, 0, 0, 0) : Color.FromArgb(200, 255, 255, 255);
+        using var outlinePen = new Pen(outlineColor, strokeWidth + 2f) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round };
+        using var mainPen = new Pen(mainColor, strokeWidth) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round };
+        g.DrawPath(outlinePen, path);
+        g.DrawPath(mainPen, path);
     }
 
     private static void DrawWithOutline(Graphics g, string text, Font font, StringFormat format, Color mainColor, float x, float y)
