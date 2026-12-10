@@ -91,8 +91,8 @@ public class NotificationIcon : ITrayIcon
     {
         const float bitmapSize = 64f;
         const float targetFontSize = 54f;
-        const float margin = 4f;
-        const float arrowColumnWidth = 16f;
+        const float margin = 2f;
+        const float arrowColumnWidth = 11f;
 
         var showArrow = ShowsTrendArrow(display);
         var textAreaWidth = showArrow ? bitmapSize - arrowColumnWidth : bitmapSize;
@@ -152,9 +152,9 @@ public class NotificationIcon : ITrayIcon
         if (heads == 0)
             return;
 
-        const float strokeWidth = 5f;
-        const float headSize = 8f;
-        const float headSpacing = 9f;
+        const float strokeWidth = 4f;
+        const float headSize = 6f;
+        const float headSpacing = 7f;
 
         var angle = angleDegrees * MathF.PI / 180f;
         var dx = MathF.Cos(angle);
@@ -190,7 +190,7 @@ public class NotificationIcon : ITrayIcon
         }
 
         var outlineColor = IsPerceivedLight(mainColor) ? Color.FromArgb(200, 0, 0, 0) : Color.FromArgb(200, 255, 255, 255);
-        using var outlinePen = new Pen(outlineColor, strokeWidth + 2f) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round };
+        using var outlinePen = new Pen(outlineColor, strokeWidth + 1.5f) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round };
         using var mainPen = new Pen(mainColor, strokeWidth) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round };
         g.DrawPath(outlinePen, path);
         g.DrawPath(mainPen, path);
