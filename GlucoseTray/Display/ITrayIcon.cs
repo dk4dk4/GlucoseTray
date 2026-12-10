@@ -87,6 +87,9 @@ public class NotificationIcon : ITrayIcon
 
     private static bool ShowsTrendArrow(GlucoseDisplay display) => !display.IsStale && display.Trend != Trend.Unknown;
 
+    // Flat is the default state, so the icon omits it to give the digits the full width (the tooltip still shows it).
+    private static bool ShowsTrendArrowOnIcon(GlucoseDisplay display) => ShowsTrendArrow(display) && display.Trend != Trend.Flat;
+
     public static Bitmap RenderIconBitmap(GlucoseDisplay display)
     {
         const float bitmapSize = 64f;
@@ -94,7 +97,7 @@ public class NotificationIcon : ITrayIcon
         const float margin = 2f;
         const float arrowColumnWidth = 11f;
 
-        var showArrow = ShowsTrendArrow(display);
+        var showArrow = ShowsTrendArrowOnIcon(display);
         var textAreaWidth = showArrow ? bitmapSize - arrowColumnWidth : bitmapSize;
 
         var bitmapText = new Bitmap((int)bitmapSize, (int)bitmapSize);
